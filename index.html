@@ -216,7 +216,7 @@ const profielGenoemd = t => /(slaapkamer|kamers|budget|duizend|\bton\b|euro|zoek
 function deelVraag(b, d) { return d === 0 ? vraag(b) : d === 1 ? V_PLUSMIN : (b.profiel ? vProfielBekend(b.profiel) : V_PROFIEL); }
 function samenvoegen(b) {
   const r = [];
-  if (antwoorden[0]) r.push('Interesse: ' + antwoorden[0]);
+  if (antwoorden[0]) r.push((mode === 'extra' ? 'Bezichtiging (niet in agenda) en interesse: ' : 'Interesse: ') + antwoorden[0]);
   if (antwoorden[1]) r.push('Plus- en minpunten: ' + antwoorden[1]);
   if (antwoorden[2]) r.push(b.profiel && /^(ja|jawel|klopt|ja klopt|ja hoor|precies|dat klopt)\b/i.test(antwoorden[2])
     ? `Zoekprofiel: zelfde als eerder (${b.profiel}). ${antwoorden[2]}` : 'Zoekprofiel: ' + antwoorden[2]);
@@ -416,11 +416,11 @@ async function verwerk() {
     return vraagStellen({ naam: '' }, 'Welke bezichtiging dan? Noem de dag, de tijd, het adres of de naam.');
   }
   if (mode === 'janee') {
-    if (/^(ja|jawel|ja hoor|yes)/i.test(t)) { mode = 'extra'; return vraagStellen({ naam: 'een extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en hoe ging het?'); }
+    if (/^(ja|jawel|ja hoor|yes)/i.test(t)) { mode = 'extra'; deel = 0; antwoorden = []; return vraagStellen({ naam: 'een extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en vonden ze de woning interessant?'); }
     return einde();
   }
   if (!t) { $('b-tik').hidden = false; setState('Tik om te antwoorden', false); return; }
-  if (mode !== 'vraag' || current.aanvulling) return opslaan('Besproken', t); // extra of aanvulling: één open vraag
+  if ((mode !== 'vraag' && mode !== 'extra') || current.aanvulling) return opslaan('Besproken', t); // aanvulling: één open vraag
   if (deel === 0 && /^(niet gekomen|niet geweest|niet komen opdagen|niet op komen dagen)\.?$/i.test(t)) return opslaan('Niet gekomen', '');
   if (/^overslaan\.?$/i.test(t)) { if (deel === 0) return volgende(); }
   else antwoorden[deel] = t;
@@ -470,9 +470,9 @@ async function startRonde(extraDirect) {
   audioAan();
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
   active = true; idx = 0; show('s-ronde');
-  voorladen([...todo.map(vraag), V_PLUSMIN, V_PROFIEL, ...todo.filter(b => b.profiel).map(b => vProfielBekend(b.profiel)), 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Dankjewel, alles staat erin. Goede rit!', welkom(), 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en hoe ging het?']);
+  voorladen([...todo.map(vraag), V_PLUSMIN, V_PROFIEL, ...todo.filter(b => b.profiel).map(b => vProfielBekend(b.profiel)), 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Dankjewel, alles staat erin. Goede rit!', welkom(), 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en vonden ze de woning interessant?']);
   try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
-  if (extraDirect) { mode = 'extra'; return vraagStellen({ naam: 'Extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en hoe ging het?'); }
+  if (extraDirect) { mode = 'extra'; deel = 0; antwoorden = []; return vraagStellen({ naam: 'Extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en vonden ze de woning interessant?'); }
   if (!single && todo.length) { $('r-q').textContent = welkom(); $('r-who').textContent = ''; await zeg(welkom()); if (!active) return; }
   stap();
 }
