@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1A355D">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Kijkverslag">
+<meta name="apple-mobile-web-app-title" content="Piet">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
-<title>Kijkverslag</title>
+<title>Piet</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -63,8 +63,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 <body>
 
 <section class="scr" id="s-setup" hidden>
-  <div class="brand"><span class="dot"><i></i></span><span>VAN DER WIEL<small>Kijkverslag</small></span></div>
-  <h1>Eenmalig instellen</h1>
+  <div class="brand"><span class="dot"><i></i></span><span>VAN DER WIEL<small>Piet · kijkverslagen</small></span></div>
+  <h1>Hoi, ik ben Piet!</h1>
+  <p class="mut">Ik vraag je na je bezichtigingen hoe het ging, en schrijf het voor je op. Eerst even kennismaken.</p>
   <div><label for="i-code">Kantoorcode</label><input id="i-code" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></div>
   <div><label for="i-naam">Wie ben jij?</label><select id="i-naam"><option value="">Eerst de code invullen…</option></select></div>
   <div class="msg" id="setup-msg" hidden></div>
@@ -73,7 +74,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 </section>
 
 <section class="scr" id="s-home" hidden>
-  <div class="brand"><span class="dot"><i></i></span><span>VAN DER WIEL<small>Kijkverslag</small></span></div>
+  <div class="brand"><span class="dot"><i></i></span><span>VAN DER WIEL<small>Piet · kijkverslagen</small></span></div>
   <div><p class="mut" id="h-hoi"></p><h1 id="h-titel">Even kijken…</h1></div>
   <ul class="list" id="h-list"></ul>
   <div class="msg" id="h-msg" hidden></div>
@@ -171,7 +172,7 @@ $('b-wissel').addEventListener('click', () => { $('i-code').value = cfg.code; sh
 // ── Start ──
 async function home() {
   show('s-home'); flush();
-  $('h-hoi').textContent = 'Hoi ' + cfg.naam.split(' ')[0] + ',';
+  $('h-hoi').textContent = 'Hoi ' + cfg.naam.split(' ')[0] + ', Piet hier.';
   $('h-titel').textContent = 'Even kijken…'; $('b-start').disabled = true; msg($('h-msg'), ''); $('h-list').innerHTML = '';
   try {
     const r = await api({ a: 'open', emp: cfg.emp });
@@ -262,7 +263,7 @@ async function startZoek() {
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
   single = true; todo = []; active = true; idx = 0; zoekPogingen = 0; show('s-ronde');
   $('r-prog').style.width = '0%';
-  voorladen(['Welke bezichtiging wil je inspreken? Noem de dag, de tijd, het adres of de naam.', 'Opgeslagen.']);
+  voorladen(['Piet hier. Welke bezichtiging wil je inspreken? Noem de dag, de tijd, het adres of de naam.', 'Opgeslagen.']);
   try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
   $('r-q').textContent = 'Bezichtigingen ophalen…'; $('r-who').textContent = '';
   try {
@@ -271,7 +272,7 @@ async function startZoek() {
   } catch { gevonden = []; }
   if (!gevonden.length) { await zeg('Ik kan je bezichtigingen nu niet ophalen.'); return einde(); }
   mode = 'zoek';
-  vraagStellen({ naam: '' }, 'Welke bezichtiging wil je inspreken? Noem de dag, de tijd, het adres of de naam.');
+  vraagStellen({ naam: '' }, 'Piet hier. Welke bezichtiging wil je inspreken? Noem de dag, de tijd, het adres of de naam.');
 }
 $('b-eerder').addEventListener('click', startZoek);
 
@@ -436,8 +437,8 @@ function stap() {
 
 async function einde() {
   active = false; killRec(); $('r-prog').style.width = '100%';
-  $('r-q').textContent = 'Alles bijgewerkt. Goede rit!'; $('r-who').textContent = ''; setState('', false);
-  await zeg('Alles bijgewerkt. Goede rit!');
+  $('r-q').textContent = 'Dankjewel, alles staat erin. Goede rit!'; $('r-who').textContent = ''; setState('', false);
+  await zeg('Dankjewel, alles staat erin. Goede rit!');
   try { if (wake) await wake.release(); } catch {} wake = null; audioUit();
   setTimeout(home, 1200);
 }
@@ -447,10 +448,15 @@ async function startRonde(extraDirect) {
   audioAan();
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
   active = true; idx = 0; show('s-ronde');
-  voorladen([...todo.map(vraag), 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Alles bijgewerkt. Goede rit!', 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en hoe ging het?']);
+  voorladen([...todo.map(vraag), 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Dankjewel, alles staat erin. Goede rit!', welkom(), 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en hoe ging het?']);
   try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
   if (extraDirect) { mode = 'extra'; return vraagStellen({ naam: 'Extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en hoe ging het?'); }
+  if (!single && todo.length) { $('r-q').textContent = welkom(); $('r-who').textContent = ''; await zeg(welkom()); if (!active) return; }
   stap();
+}
+function welkom() {
+  const n = todo.length, voornaam = cfg.naam.split(' ')[0];
+  return `Hoi ${voornaam}, Piet hier. Je had ${n === 1 ? 'één bezichtiging' : n + ' bezichtigingen'}. Daar gaan we.`;
 }
 $('b-start').addEventListener('click', () => { single = false; startRonde(false); });
 $('b-extra').addEventListener('click', () => { single = true; todo = []; startRonde(true); });
