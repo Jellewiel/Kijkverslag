@@ -258,11 +258,12 @@ function bevestigVraag(it) {
 }
 
 async function startZoek() {
-  single = true; todo = []; active = true; idx = 0; zoekPogingen = 0; show('s-ronde');
-  $('r-prog').style.width = '0%';
-  try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
   audioAan();
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
+  single = true; todo = []; active = true; idx = 0; zoekPogingen = 0; show('s-ronde');
+  $('r-prog').style.width = '0%';
+  voorladen(['Welke bezichtiging wil je inspreken? Noem de dag, de tijd, het adres of de naam.', 'Opgeslagen.']);
+  try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
   $('r-q').textContent = 'Bezichtigingen ophalen…'; $('r-who').textContent = '';
   try {
     const r = await api({ a: 'overzicht', emp: cfg.emp, naam: cfg.naam });
@@ -275,7 +276,19 @@ async function startZoek() {
 $('b-eerder').addEventListener('click', startZoek);
 
 // ── Spraak ──
-function zeg(t) {
+// Vragen worden als echt mp3'tje afgespeeld (Google-stem via het script): dat werkt ook als de iPhone op stil staat.
+// Lukt dat niet, dan valt de app terug op de voorleesstem van de browser.
+const ttsCache = new Map(); let serverTts = true;
+function haalAudio(t) {
+  if (!serverTts) return Promise.resolve(null);
+  if (!ttsCache.has(t)) ttsCache.set(t, post({ a: 'tts', tekst: t }).then(r => {
+    if (r.ok && r.audio) return 'data:audio/mpeg;base64,' + r.audio;
+    if (r.fout === 'geen_tts' || r.fout === 'code') serverTts = false;
+    ttsCache.delete(t); return null;
+  }).catch(() => { ttsCache.delete(t); return null; }));
+  return ttsCache.get(t);
+}
+function zegBrowser(t) {
   return new Promise(res => {
     if (!('speechSynthesis' in window)) return res();
     speechSynthesis.cancel();
@@ -285,27 +298,40 @@ function zeg(t) {
     setTimeout(res, 15000);
   });
 }
+async function zeg(t) {
+  const src = await Promise.race([haalAudio(t), new Promise(r => setTimeout(() => r(null), 6000))]);
+  if (src && spreker) {
+    const ok = await new Promise(res => {
+      let klaar = false; const done = v => { if (!klaar) { klaar = true; res(v); } };
+      spreker.onended = () => done(true); spreker.onerror = () => done(false);
+      spreker.src = src; spreker.play().then(() => setTimeout(() => done(true), 20000)).catch(() => done(false));
+    });
+    if (ok) return;
+  }
+  return zegBrowser(t);
+}
+function voorladen(teksten) { for (const t of teksten) haalAudio(t); }
 function setState(t, on) { $('r-statetxt').textContent = t; $('r-state').classList.toggle('on', !!on); }
 
 // ── iPhone: geluid ook bij stille modus + stabielere spraakherkenning ──
 const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-let stilAudio = null;
+let stilAudio = null, spreker = null;
+function stilWav() {
+  const sr = 8000, n = sr / 4, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
 function audioAan() {
-  // Zonder dit volgt iOS de stil-schakelaar en hoor je de vragen niet.
   try { if ('audioSession' in navigator) navigator.audioSession.type = 'play-and-record'; } catch {}
-  if (!IOS) return;
   try {
-    if (!stilAudio) {
-      const sr = 8000, n = sr, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
-      const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-      w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-      v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
-      stilAudio = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))); stilAudio.loop = true; stilAudio.setAttribute('playsinline', '');
-    }
-    stilAudio.play().catch(() => {});
+    // Eén vaste speler, ontgrendeld vanuit deze tik, zodat hij later zelf mag afspelen.
+    if (!spreker) { spreker = new Audio(); spreker.setAttribute('playsinline', ''); spreker.preload = 'auto'; }
+    if (!spreker.src || spreker.src.startsWith('blob:')) { spreker.src = stilWav(); spreker.play().catch(() => {}); }
   } catch {}
 }
-function audioUit() { try { stilAudio && stilAudio.pause(); } catch {} }
+function audioUit() { try { spreker && spreker.pause(); } catch {} }
 
 let seg = '', gotSpeech = false;
 function toon() { $('r-final').textContent = finalTxt; $('r-part').textContent = seg; }
@@ -417,11 +443,12 @@ async function einde() {
 }
 
 async function startRonde(extraDirect) {
-  active = true; idx = 0; show('s-ronde');
-  try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
-  // iOS: spraak moet één keer vanuit een tik worden "aangezet"
+  // iOS: geluid moet direct vanuit de tik worden aangezet, vóór elke 'await'
   audioAan();
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
+  active = true; idx = 0; show('s-ronde');
+  voorladen([...todo.map(vraag), 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Alles bijgewerkt. Goede rit!', 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en hoe ging het?']);
+  try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
   if (extraDirect) { mode = 'extra'; return vraagStellen({ naam: 'Extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en hoe ging het?'); }
   stap();
 }
