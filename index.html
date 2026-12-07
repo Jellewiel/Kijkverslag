@@ -205,7 +205,22 @@ function dagWoord(start) {
 }
 function vraag(b) {
   const dag = ymd(b.start) === ymd(Date.now()) ? '' : ' van ' + dagWoord(b.start);
-  return `Hoe ging de bezichtiging${dag} met ${b.naam} aan de ${straat(b.adres)}?`;
+  return `Hoe ging de bezichtiging${dag} met ${b.naam} aan de ${straat(b.adres)}? Vonden ze de woning interessant?`;
+}
+// Drie vaste vragen per bezichtiging: interesse, plus- en minpunten, zoekprofiel.
+const V_PLUSMIN = 'Wat vonden ze goed, en wat minder?';
+const V_PROFIEL = 'Wat zoeken ze eigenlijk? Denk aan type woning, kamers, budget en wijk. En hebben ze een eigen huis?';
+const vProfielBekend = p => `Vorige keer zochten ze: ${p}. Klopt dat nog? En hebben ze een eigen huis?`;
+let deel = 0, antwoorden = [];
+const profielGenoemd = t => /(slaapkamer|kamers|budget|duizend|\bton\b|euro|zoeken|zoekt|op zoek|appartement|eengezins|tussenwoning|hoekwoning|benedenwoning|bovenwoning)/i.test(t);
+function deelVraag(b, d) { return d === 0 ? vraag(b) : d === 1 ? V_PLUSMIN : (b.profiel ? vProfielBekend(b.profiel) : V_PROFIEL); }
+function samenvoegen(b) {
+  const r = [];
+  if (antwoorden[0]) r.push('Interesse: ' + antwoorden[0]);
+  if (antwoorden[1]) r.push('Plus- en minpunten: ' + antwoorden[1]);
+  if (antwoorden[2]) r.push(b.profiel && /^(ja|jawel|klopt|ja klopt|ja hoor|precies|dat klopt)\b/i.test(antwoorden[2])
+    ? `Zoekprofiel: zelfde als eerder (${b.profiel}). ${antwoorden[2]}` : 'Zoekprofiel: ' + antwoorden[2]);
+  return r.join('\n');
 }
 
 // ── Eerdere bezichtiging zoeken op spraak ──
@@ -393,7 +408,7 @@ async function verwerk() {
   if (mode === 'bevestig') {
     if (/^(ja|jawel|ja hoor|klopt|yes|precies)/i.test(t)) {
       const it = kandidaten[kIdx];
-      todo = [{ id: it.id, start: it.start, adres: it.adres, naam: it.naam, tijd: hhmm(it.start) }]; idx = 0; mode = 'vraag';
+      todo = [{ id: it.id, start: it.start, adres: it.adres, naam: it.naam, tijd: hhmm(it.start), profiel: it.profiel || '', aanvulling: it.status === 'Besproken' }]; idx = 0; mode = 'vraag'; deel = 0; antwoorden = [];
       return vraagStellen(todo[0], it.status === 'Besproken' ? `Wat wil je aanvullen over ${it.naam}?` : vraag(todo[0]));
     }
     if (++kIdx < Math.min(kandidaten.length, 3)) return vraagStellen({ naam: '' }, bevestigVraag(kandidaten[kIdx]));
@@ -405,9 +420,16 @@ async function verwerk() {
     return einde();
   }
   if (!t) { $('b-tik').hidden = false; setState('Tik om te antwoorden', false); return; }
-  if (/^(niet gekomen|niet geweest|niet komen opdagen|niet op komen dagen)\.?$/i.test(t)) return opslaan('Niet gekomen', '');
-  if (/^overslaan\.?$/i.test(t)) return volgende();
-  opslaan('Besproken', t);
+  if (mode !== 'vraag' || current.aanvulling) return opslaan('Besproken', t); // extra of aanvulling: één open vraag
+  if (deel === 0 && /^(niet gekomen|niet geweest|niet komen opdagen|niet op komen dagen)\.?$/i.test(t)) return opslaan('Niet gekomen', '');
+  if (/^overslaan\.?$/i.test(t)) { if (deel === 0) return volgende(); }
+  else antwoorden[deel] = t;
+  deel++;
+  if (deel === 2 && !current.profiel && profielGenoemd(antwoorden.join(' '))) deel++; // zoekprofiel al genoemd
+  if (deel < 3) return vraagStellen(current, deelVraag(current, deel));
+  const tekst = samenvoegen(current);
+  if (!tekst) return volgende();
+  opslaan('Besproken', tekst);
 }
 
 async function opslaan(status, tekst) {
@@ -430,7 +452,7 @@ async function vraagStellen(b, tekst) {
 
 function stap() {
   $('r-prog').style.width = (todo.length ? Math.min(100, idx / todo.length * 100) : 100) + '%';
-  if (idx < todo.length) { mode = 'vraag'; return vraagStellen(todo[idx], vraag(todo[idx])); }
+  if (idx < todo.length) { mode = 'vraag'; deel = 0; antwoorden = []; return vraagStellen(todo[idx], vraag(todo[idx])); }
   if (single) return einde();
   mode = 'janee'; vraagStellen({ naam: '', adres: '' }, todo.length ? 'Was er nog een bezichtiging die niet in de lijst stond?' : 'Wil je een bezichtiging inspreken die niet in de lijst staat?');
 }
@@ -448,7 +470,7 @@ async function startRonde(extraDirect) {
   audioAan();
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
   active = true; idx = 0; show('s-ronde');
-  voorladen([...todo.map(vraag), 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Dankjewel, alles staat erin. Goede rit!', welkom(), 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en hoe ging het?']);
+  voorladen([...todo.map(vraag), V_PLUSMIN, V_PROFIEL, ...todo.filter(b => b.profiel).map(b => vProfielBekend(b.profiel)), 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Dankjewel, alles staat erin. Goede rit!', welkom(), 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en hoe ging het?']);
   try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
   if (extraDirect) { mode = 'extra'; return vraagStellen({ naam: 'Extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en hoe ging het?'); }
   if (!single && todo.length) { $('r-q').textContent = welkom(); $('r-who').textContent = ''; await zeg(welkom()); if (!active) return; }
@@ -482,7 +504,7 @@ async function overzicht() {
       const det = el('div', 'od'); det.hidden = true;
       if (status === 'open') {
         const b = el('button', 'big', 'Nu inspreken'); b.style.minHeight = '64px'; b.style.fontSize = '19px';
-        b.addEventListener('click', () => { single = true; todo = [{ id: it.id, start: it.start, adres: it.adres, naam: it.naam, tijd: hhmm(it.start) }]; startRonde(false); });
+        b.addEventListener('click', () => { single = true; todo = [{ id: it.id, start: it.start, adres: it.adres, naam: it.naam, tijd: hhmm(it.start), profiel: it.profiel || '' }]; startRonde(false); });
         det.append(b);
       } else if (status === 'ns') det.append(el('div', 'mut', 'Gemarkeerd als niet gekomen.'));
       else {
