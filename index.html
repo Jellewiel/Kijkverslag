@@ -102,7 +102,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   <button class="big" id="b-tik" hidden>Tik om te antwoorden</button>
   <div class="row"><button id="b-klaar">Klaar</button><button id="b-skip">Overslaan</button></div>
   <div class="row"><button id="b-nietgek">Niet gekomen</button><button id="b-stop">Stop rondje</button></div>
-  <p class="mut">Zeg <b>"klaar"</b> als je uitgepraat bent, of wees een paar seconden stil.</p>
+  <p class="mut">Neem rustig de tijd. Zeg <b>"klaar"</b> als je uitgepraat bent, of wees 6 seconden stil.</p>
 </section>
 
 <script>
@@ -349,13 +349,16 @@ function audioAan() {
 }
 function audioUit() { try { spreker && spreker.pause(); } catch {} }
 
+// Op telefoons stopt de herkenning bij een korte pauze: luister in korte stukken en herstart zelf.
+const KORT = IOS || /Android/i.test(navigator.userAgent);
 let seg = '', gotSpeech = false;
+const stilte = () => (mode === 'janee' || mode === 'bevestig') ? 1800 : mode === 'zoek' ? 3000 : 6000;
 function toon() { $('r-final').textContent = finalTxt; $('r-part').textContent = seg; }
 function startRec() {
   rec = new SR(); rec.lang = 'nl-NL'; rec.interimResults = true;
-  rec.continuous = !IOS; // iOS hapert in continue modus: daar korte stukjes en zelf herstarten
+  rec.continuous = !KORT;
   rec.onresult = e => {
-    if (IOS) {
+    if (KORT) {
       seg = Array.from(e.results).map(r => r[0].transcript).join(' ').trim();
     } else {
       let part = '';
@@ -369,13 +372,14 @@ function startRec() {
     const alles = (finalTxt + ' ' + seg).trim();
     clearTimeout(silenceT); silenceT = null;
     if (/\b(klaar|volgende)\s*\.?$/i.test(alles)) return stopLuister();
-    silenceT = setTimeout(() => { silenceT = null; stopLuister(); }, (mode === 'janee' || mode === 'bevestig') ? 1500 : mode === 'zoek' ? 2500 : 3500);
+    silenceT = setTimeout(() => { silenceT = null; stopLuister(); }, stilte());
   };
   rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { rec._done = true; setState('Tik om te antwoorden', false); $('b-tik').hidden = false; } };
   rec.onend = () => {
     if (!active || !rec || rec._done) return;
-    if (IOS && seg) { finalTxt += (finalTxt ? ' ' : '') + seg; seg = ''; toon(); }
-    if (IOS && silenceT) { try { startRec(); } catch { stopLuister(); } return; } // nog aan het praten: doorluisteren
+    if (seg) { finalTxt += (finalTxt ? ' ' : '') + seg; seg = ''; toon(); }
+    // Herkenning stopte vanzelf, maar de stilte-tijd is nog niet om (of er is nog niets gezegd): gewoon doorluisteren
+    if (silenceT || (!gotSpeech && noSpeechT)) { try { startRec(); } catch { stopLuister(); } return; }
     if (gotSpeech) verwerk(); else { $('b-tik').hidden = false; setState('Tik om te antwoorden', false); }
   };
   rec.start();
@@ -385,16 +389,16 @@ function luister() {
   finalTxt = ''; seg = ''; gotSpeech = false; toon(); $('b-tik').hidden = true;
   try { startRec(); setState('Ik luister…', true); } catch { $('b-tik').hidden = false; setState('Tik om te antwoorden', false); }
   clearTimeout(noSpeechT);
-  noSpeechT = setTimeout(() => { if (!gotSpeech && active) { if (rec) { rec._done = true; try { rec.stop(); } catch {} } $('b-tik').hidden = false; setState('Niets gehoord. Tik om te antwoorden.', false); } }, 12000);
+  noSpeechT = setTimeout(() => { noSpeechT = null; if (!gotSpeech && active) { if (rec) { rec._done = true; try { rec.stop(); } catch {} } $('b-tik').hidden = false; setState('Niets gehoord. Tik om te antwoorden.', false); } }, 12000);
 }
 function stopLuister() {
-  clearTimeout(silenceT); silenceT = null; clearTimeout(noSpeechT);
+  clearTimeout(silenceT); silenceT = null; clearTimeout(noSpeechT); noSpeechT = null;
   if (seg) { finalTxt += (finalTxt ? ' ' : '') + seg; seg = ''; }
   finalTxt = finalTxt.replace(/\b(klaar|volgende)\s*\.?$/i, '').trim();
   if (rec) { rec._done = true; try { rec.stop(); } catch {} }
   verwerk();
 }
-function killRec() { clearTimeout(silenceT); clearTimeout(noSpeechT); if (rec) { rec._done = true; try { rec.abort(); } catch {} } rec = null; }
+function killRec() { clearTimeout(silenceT); silenceT = null; clearTimeout(noSpeechT); noSpeechT = null; if (rec) { rec._done = true; try { rec.abort(); } catch {} } rec = null; }
 
 async function verwerk() {
   if (!active) return;
