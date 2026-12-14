@@ -102,7 +102,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   <button class="big" id="b-tik" hidden>Tik om te antwoorden</button>
   <div class="row"><button id="b-klaar">Klaar</button><button id="b-skip">Overslaan</button></div>
   <div class="row"><button id="b-nietgek">Niet gekomen</button><button id="b-stop">Stop rondje</button></div>
-  <p class="mut">Neem rustig de tijd. Zeg <b>"klaar"</b> als je uitgepraat bent, of wees 6 seconden stil.</p>
+  <p class="mut">Neem rustig de tijd. Zeg <b>"klaar Piet"</b> als je uitgepraat bent, tik op Klaar, of wees 9 seconden stil.</p>
 </section>
 
 <script>
@@ -314,9 +314,17 @@ function zegBrowser(t) {
     setTimeout(res, 15000);
   });
 }
+const slaap = ms => new Promise(r => setTimeout(r, ms));
+let recStop = 0;
 async function zeg(t) {
   const src = await Promise.race([haalAudio(t), new Promise(r => setTimeout(() => r(null), 6000))]);
+  // Na het luisteren schakelt de (auto-)Bluetooth terug van bellen naar muziek; wacht dat af, anders valt het begin van de vraag weg.
+  const wacht = 1300 - (Date.now() - recStop); if (wacht > 0) await slaap(wacht);
+  try { await zegAudio(src, t); } finally { stilteLoop(); }
+}
+async function zegAudio(src, t) {
   if (src && spreker) {
+    spreker.loop = false;
     const ok = await new Promise(res => {
       let klaar = false; const done = v => { if (!klaar) { klaar = true; res(v); } };
       spreker.onended = () => done(true); spreker.onerror = () => done(false);
@@ -339,25 +347,36 @@ function stilWav() {
   v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
   return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
 }
+let stilSrc = null;
+// Speelt stilte in een lus zolang Piet bezig is: de telefoon geeft het geluid dan aan Piet en zet je muziek op pauze.
+function stilteLoop() {
+  if (!active || !spreker) return;
+  try { spreker.onended = spreker.onerror = null; stilSrc = stilSrc || stilWav(); spreker.loop = true; if (spreker.src !== stilSrc) spreker.src = stilSrc; spreker.play().catch(() => {}); } catch {}
+}
 function audioAan() {
   try { if ('audioSession' in navigator) navigator.audioSession.type = 'play-and-record'; } catch {}
   try {
     // Eén vaste speler, ontgrendeld vanuit deze tik, zodat hij later zelf mag afspelen.
     if (!spreker) { spreker = new Audio(); spreker.setAttribute('playsinline', ''); spreker.preload = 'auto'; }
-    if (!spreker.src || spreker.src.startsWith('blob:')) { spreker.src = stilWav(); spreker.play().catch(() => {}); }
+    stilSrc = stilSrc || stilWav();
+    if (!spreker.src || spreker.src.startsWith('blob:')) { spreker.loop = true; spreker.src = stilSrc; spreker.play().catch(() => {}); }
+    if ('mediaSession' in navigator) { navigator.mediaSession.metadata = new MediaMetadata({ title: 'Piet luistert', artist: 'Kijkverslag' }); }
   } catch {}
 }
-function audioUit() { try { spreker && spreker.pause(); } catch {} }
+function audioUit() { try { if (spreker) { spreker.loop = false; spreker.pause(); } } catch {} }
 
 // Op telefoons stopt de herkenning bij een korte pauze: luister in korte stukken en herstart zelf.
 const KORT = IOS || /Android/i.test(navigator.userAgent);
 let seg = '', gotSpeech = false;
-const stilte = () => (mode === 'janee' || mode === 'bevestig') ? 1800 : mode === 'zoek' ? 3000 : 6000;
+// Doorgaan op spraak: 'klaar Piet', 'ik ben klaar', 'dat was het' of 'volgende vraag'. Of de knop Klaar.
+const STOPWOORD = /(\bklaar,?\s+piet|\bpiet,?\s+klaar|\bik ben klaar|\bdat was het|\bvolgende vraag)\s*[.!]?$/i;
+const stilte = () => (mode === 'janee' || mode === 'bevestig') ? 1800 : mode === 'zoek' ? 3000 : 9000;
 function toon() { $('r-final').textContent = finalTxt; $('r-part').textContent = seg; }
 function startRec() {
-  rec = new SR(); rec.lang = 'nl-NL'; rec.interimResults = true;
-  rec.continuous = !KORT;
-  rec.onresult = e => {
+  const r = new SR(); rec = r; r.lang = 'nl-NL'; r.interimResults = true;
+  r.continuous = !KORT;
+  r.onresult = e => {
+    if (rec !== r || r._done) return; // late resultaten van een vorige vraag negeren
     if (KORT) {
       seg = Array.from(e.results).map(r => r[0].transcript).join(' ').trim();
     } else {
@@ -371,18 +390,18 @@ function startRec() {
     gotSpeech = true; clearTimeout(noSpeechT); toon();
     const alles = (finalTxt + ' ' + seg).trim();
     clearTimeout(silenceT); silenceT = null;
-    if (/\b(klaar|volgende)\s*\.?$/i.test(alles)) return stopLuister();
+    if (STOPWOORD.test(alles)) return stopLuister();
     silenceT = setTimeout(() => { silenceT = null; stopLuister(); }, stilte());
   };
-  rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { rec._done = true; setState('Tik om te antwoorden', false); $('b-tik').hidden = false; } };
-  rec.onend = () => {
-    if (!active || !rec || rec._done) return;
+  r.onerror = e => { if (rec !== r) return; if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { rec._done = true; setState('Tik om te antwoorden', false); $('b-tik').hidden = false; } };
+  r.onend = () => {
+    if (!active || rec !== r || r._done) return;
     if (seg) { finalTxt += (finalTxt ? ' ' : '') + seg; seg = ''; toon(); }
     // Herkenning stopte vanzelf, maar de stilte-tijd is nog niet om (of er is nog niets gezegd): gewoon doorluisteren
     if (silenceT || (!gotSpeech && noSpeechT)) { try { startRec(); } catch { stopLuister(); } return; }
     if (gotSpeech) verwerk(); else { $('b-tik').hidden = false; setState('Tik om te antwoorden', false); }
   };
-  rec.start();
+  r.start();
 }
 function luister() {
   if (!SR) { setState('Spraak werkt niet in deze browser. Gebruik Chrome of Safari.', false); $('b-tik').hidden = true; return; }
@@ -394,11 +413,11 @@ function luister() {
 function stopLuister() {
   clearTimeout(silenceT); silenceT = null; clearTimeout(noSpeechT); noSpeechT = null;
   if (seg) { finalTxt += (finalTxt ? ' ' : '') + seg; seg = ''; }
-  finalTxt = finalTxt.replace(/\b(klaar|volgende)\s*\.?$/i, '').trim();
+  finalTxt = finalTxt.replace(STOPWOORD, '').trim();
   if (rec) { rec._done = true; try { rec.stop(); } catch {} }
   verwerk();
 }
-function killRec() { clearTimeout(silenceT); silenceT = null; clearTimeout(noSpeechT); noSpeechT = null; if (rec) { rec._done = true; try { rec.abort(); } catch {} } rec = null; }
+function killRec() { if (rec) recStop = Date.now(); clearTimeout(silenceT); silenceT = null; clearTimeout(noSpeechT); noSpeechT = null; if (rec) { rec._done = true; try { rec.abort(); } catch {} } rec = null; }
 
 async function verwerk() {
   if (!active) return;
