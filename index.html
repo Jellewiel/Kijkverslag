@@ -262,7 +262,9 @@ const V_BUDGET = 'Weet je hun budget? Noem een bedrag, of zeg weet ik niet.';
 const V_EIGEN = 'Hebben ze een eigen woning die nog verkocht moet worden? Zeg ja, nee, of weet ik niet.';
 const budgetGenoemd = t => /(budget|\bton\b|duizend|euro|€|\b\d{3}\.?\d{3}\b|\b\d{3}k\b|hypotheek)/i.test(t);
 const eigenGenoemd = t => /(eigen (huis|woning|koopwoning)|koopwoning|huurwoning|\bhuren\b|\bhuur\b|huurhuis|thuiswonend|bij (hun|zijn|haar) ouders|woning (verkopen|verkocht)|huis (verkopen|verkocht))/i.test(t);
-const LAATSTE = 4; // 0 interesse, 1 plus/min, 2 zoekprofiel, 3 budget, 4 eigen woning
+const V_PERIODE = 'Komen ze vooral voor het karakter van dit soort woning, of zouden ze ook naar een jongere of oudere woning kijken?';
+const periodeGenoemd = t => /(jaren ?(\d0|twintig|dertig|veertig|vijftig|zestig|zeventig|tachtig|negentig)|bouwjaar|bouwperiode|nieuwbouw|karakter|karakteristiek|maakt niet uit hoe oud|oudere woning|ouder huis|jongere woning|jonger huis|vooroorlogs|naoorlogs)/i.test(t);
+const LAATSTE = 5; // 0 interesse, 1 plus/min, 2 zoekprofiel, 3 budget, 4 eigen woning, 5 bouwperiode
 let deel = 0, antwoorden = [], herhaald = false;
 // Doorvragen bij een heel kort of rommelig antwoord (één keer per vraag).
 const V_HERHAAL = 'Ik verstond je niet goed. Wil je het nog een keer zeggen?';
@@ -275,13 +277,14 @@ function onduidelijk(t, d) {
   return w.split(/\s+/).filter(Boolean).length < 4;
 }
 const profielGenoemd = t => /(slaapkamer|kamers|budget|duizend|\bton\b|euro|zoeken|zoekt|op zoek|appartement|eengezins|tussenwoning|hoekwoning|benedenwoning|bovenwoning)/i.test(t);
-function deelVraag(b, d) { return d === 0 ? vraag(b) : d === 1 ? V_PLUSMIN : d === 2 ? (b.profiel ? vProfielBekend(b.profiel) : V_PROFIEL) : d === 3 ? V_BUDGET : V_EIGEN; }
+function deelVraag(b, d) { return d === 0 ? vraag(b) : d === 1 ? V_PLUSMIN : d === 2 ? (b.profiel ? vProfielBekend(b.profiel) : V_PROFIEL) : d === 3 ? V_BUDGET : d === 4 ? V_EIGEN : V_PERIODE; }
 // Sla vragen over die al beantwoord zijn (in eerdere antwoorden of het bekende zoekprofiel).
 function volgendeDeel(b, d) {
   const al = antwoorden.join(' ') + ' ' + (b.profiel || '');
   if (d === 2 && !b.profiel && profielGenoemd(antwoorden.join(' '))) d++; // zoekprofiel al genoemd
   if (d === 3 && budgetGenoemd(al)) d++;
   if (d === 4 && eigenGenoemd(al)) d++;
+  if (d === 5 && periodeGenoemd(antwoorden.join(' '))) d++;
   return d;
 }
 function samenvoegen(b) {
@@ -292,6 +295,7 @@ function samenvoegen(b) {
     ? `Zoekprofiel: zelfde als eerder (${b.profiel}). ${antwoorden[2]}` : 'Zoekprofiel: ' + antwoorden[2]);
   if (antwoorden[3]) r.push('Budget: ' + antwoorden[3]);
   if (antwoorden[4]) r.push('Eigen woning te verkopen: ' + antwoorden[4]);
+  if (antwoorden[5]) r.push('Bouwperiode: ' + antwoorden[5]);
   return r.join('\n');
 }
 
@@ -569,7 +573,7 @@ async function startRonde(extraDirect) {
   audioAan();
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
   active = true; idx = 0; show('s-ronde');
-  voorladen([...todo.map(vraag), V_PLUSMIN, V_PROFIEL, V_BUDGET, V_EIGEN, V_HERHAAL, ...todo.filter(b => b.profiel).map(b => vProfielBekend(b.profiel)), 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Dankjewel, alles staat erin. Goede rit!', welkom(), 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en vonden ze de woning interessant?']);
+  voorladen([...todo.map(vraag), V_PLUSMIN, V_PROFIEL, V_BUDGET, V_EIGEN, V_PERIODE, V_HERHAAL, ...todo.filter(b => b.profiel).map(b => vProfielBekend(b.profiel)), 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Dankjewel, alles staat erin. Goede rit!', welkom(), 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en vonden ze de woning interessant?']);
   try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
   if (extraDirect) { mode = 'extra'; deel = 0; antwoorden = []; return vraagStellen({ naam: 'Extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en vonden ze de woning interessant?'); }
   if (!single && todo.length) { $('r-q').textContent = welkom(); $('r-who').textContent = ''; await zeg(welkom()); if (!active) return; }
