@@ -257,7 +257,16 @@ function vraag(b) {
 const V_PLUSMIN = 'Wat vonden ze goed, en wat minder?';
 const V_PROFIEL = 'Wat zoeken ze eigenlijk? Denk aan type woning, kamers, budget en wijk. En hebben ze een eigen huis?';
 const vProfielBekend = p => `Vorige keer zochten ze: ${p}. Klopt dat nog? En hebben ze een eigen huis?`;
-let deel = 0, antwoorden = [];
+let deel = 0, antwoorden = [], herhaald = false;
+// Doorvragen bij een heel kort of rommelig antwoord (één keer per vraag).
+const V_HERHAAL = 'Ik verstond je niet goed. Wil je het nog een keer zeggen?';
+const KORT_OK = /^(ja|nee|nope|goed|prima|top|slecht|klopt|ja klopt|dat klopt|geen idee|weet ik niet|ik weet het niet|niks|niets|overslaan|niet gekomen|niet geweest)\b/i;
+function onduidelijk(t, d) {
+  const w = t.trim().toLowerCase();
+  if (w.split(/\s+/).length >= 4 && antwoorden.slice(0, d).some(a => a && a.trim().toLowerCase() === w)) return true; // zelfde als vorig antwoord: waarschijnlijk niet goed opgevangen
+  if (KORT_OK.test(w)) return false;
+  return w.split(/\s+/).filter(Boolean).length < 4;
+}
 const profielGenoemd = t => /(slaapkamer|kamers|budget|duizend|\bton\b|euro|zoeken|zoekt|op zoek|appartement|eengezins|tussenwoning|hoekwoning|benedenwoning|bovenwoning)/i.test(t);
 function deelVraag(b, d) { return d === 0 ? vraag(b) : d === 1 ? V_PLUSMIN : (b.profiel ? vProfielBekend(b.profiel) : V_PROFIEL); }
 function samenvoegen(b) {
@@ -494,6 +503,8 @@ async function verwerk() {
   if (!t) { $('b-tik').hidden = false; setState('Tik om te antwoorden', false); return; }
   if ((mode !== 'vraag' && mode !== 'extra') || current.aanvulling) return opslaan('Besproken', t); // aanvulling: één open vraag
   if (deel === 0 && /^(niet gekomen|niet geweest|niet komen opdagen|niet op komen dagen)\.?$/i.test(t)) return opslaan('Niet gekomen', '');
+  if (!herhaald && onduidelijk(t, deel)) { herhaald = true; return vraagStellen(current, V_HERHAAL); }
+  herhaald = false;
   if (/^overslaan\.?$/i.test(t)) { if (deel === 0) return volgende(); }
   else antwoorden[deel] = t;
   deel++;
@@ -514,7 +525,7 @@ async function opslaan(status, tekst) {
 function volgende() { idx++; stap(); }
 
 async function vraagStellen(b, tekst) {
-  current = b;
+  current = b; if (tekst !== V_HERHAAL) herhaald = false;
   $('r-who').textContent = b.naam ? (b.tijd ? b.tijd + ' · ' : '') + b.naam : '';
   $('r-q').textContent = tekst; $('r-final').textContent = ''; $('r-part').textContent = '';
   setState('', false); $('b-tik').hidden = true;
@@ -542,7 +553,7 @@ async function startRonde(extraDirect) {
   audioAan();
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
   active = true; idx = 0; show('s-ronde');
-  voorladen([...todo.map(vraag), V_PLUSMIN, V_PROFIEL, ...todo.filter(b => b.profiel).map(b => vProfielBekend(b.profiel)), 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Dankjewel, alles staat erin. Goede rit!', welkom(), 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en vonden ze de woning interessant?']);
+  voorladen([...todo.map(vraag), V_PLUSMIN, V_PROFIEL, V_HERHAAL, ...todo.filter(b => b.profiel).map(b => vProfielBekend(b.profiel)), 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Dankjewel, alles staat erin. Goede rit!', welkom(), 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en vonden ze de woning interessant?']);
   try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
   if (extraDirect) { mode = 'extra'; deel = 0; antwoorden = []; return vraagStellen({ naam: 'Extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en vonden ze de woning interessant?'); }
   if (!single && todo.length) { $('r-q').textContent = welkom(); $('r-who').textContent = ''; await zeg(welkom()); if (!active) return; }
