@@ -57,6 +57,21 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .od{padding:0 16px 16px;font-size:16px;display:grid;gap:8px}
 .od .lab{font-size:13px;color:var(--mut);font-weight:700}
 .od .quote{background:#16305a;border-radius:10px;padding:10px 12px;user-select:text;-webkit-user-select:text}
+/* Piet */
+.piet{display:block;border-radius:50%;flex:none}
+.piet svg{display:block;width:100%;height:100%}
+.piet-r{width:150px;height:150px;margin:4px auto 0;transition:transform .3s}
+.piet-h{width:64px;height:64px}
+.hoi{display:flex;align-items:center;gap:14px}
+.piet .mond{transform-box:view-box;transform-origin:100px 146px}
+.piet .ogen{transform-box:view-box;transform-origin:100px 126px;animation:knipper 5s infinite}
+.piet.praat .mond{animation:praat .22s ease-in-out infinite alternate}
+.piet.praat{transform:scale(1.03)}
+.piet.luistert{box-shadow:0 0 0 0 rgba(255,80,0,.7);animation:luister 1.4s ease-in-out infinite}
+@keyframes praat{from{transform:scaleY(1)}to{transform:scaleY(1.9)}}
+@keyframes knipper{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
+@keyframes luister{0%,100%{box-shadow:0 0 0 0 rgba(255,80,0,.6)}50%{box-shadow:0 0 0 14px rgba(255,80,0,0)}}
+@media(prefers-reduced-motion:reduce){.piet *, .piet{animation:none!important}}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -75,7 +90,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 
 <section class="scr" id="s-home" hidden>
   <div class="brand"><span class="dot"><i></i></span><span>VAN DER WIEL<small>Piet · kijkverslagen</small></span></div>
-  <div><p class="mut" id="h-hoi"></p><h1 id="h-titel">Even kijken…</h1></div>
+  <div class="hoi"><span class="piet piet-h" id="piet-h" aria-hidden="true"></span><div><p class="mut" id="h-hoi"></p><h1 id="h-titel">Even kijken…</h1></div></div>
   <ul class="list" id="h-list"></ul>
   <div class="msg" id="h-msg" hidden></div>
   <div class="grow"></div>
@@ -94,6 +109,37 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 
 <section class="scr" id="s-ronde" hidden>
   <div class="prog"><i id="r-prog"></i></div>
+  <div class="piet piet-r" id="piet-r"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Piet">
+  <circle cx="100" cy="100" r="98" fill="#dfe7f2"/>
+  <clipPath id="pietclip"><circle cx="100" cy="100" r="98"/></clipPath>
+  <g clip-path="url(#pietclip)">
+    <path d="M30 210 C34 172 62 160 100 160 C138 160 166 172 170 210 Z" fill="#FF5000"/>
+    <path d="M82 160 L100 180 L118 160 Z" fill="#fff"/>
+    <rect x="90" y="146" width="20" height="18" rx="6" fill="#e8b58f"/>
+  </g>
+  <circle cx="49" cy="116" r="11" fill="#e8b58f"/>
+  <circle cx="151" cy="116" r="11" fill="#e8b58f"/>
+  <ellipse cx="100" cy="114" rx="51" ry="48" fill="#f3cba6"/>
+  <path d="M50 104 C50 96 56 92 62 94 L60 112 Z" fill="#7a5233"/>
+  <path d="M150 104 C150 96 144 92 138 94 L140 112 Z" fill="#7a5233"/>
+  <path d="M46 100 C46 46 154 46 154 100 Z" fill="#1A355D"/>
+  <circle cx="100" cy="51" r="5" fill="#FF5000"/>
+  <path d="M38 101 Q100 84 162 101 Q100 116 38 101 Z" fill="#FF5000"/>
+  <circle cx="100" cy="76" r="14" fill="#fff"/>
+  <path d="M100 66 L110 73 L110 85 L90 85 L90 73 Z" fill="#FF5000"/>
+  <path d="M74 116 Q81 111 88 116" stroke="#5a3a22" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <path d="M112 116 Q119 111 126 116" stroke="#5a3a22" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <g class="ogen">
+    <ellipse cx="81" cy="126" rx="5" ry="6" fill="#1b2433"/>
+    <ellipse cx="119" cy="126" rx="5" ry="6" fill="#1b2433"/>
+    <circle cx="83" cy="123.5" r="1.8" fill="#fff"/>
+    <circle cx="121" cy="123.5" r="1.8" fill="#fff"/>
+  </g>
+  <circle cx="70" cy="139" r="7" fill="#f08a7a" opacity=".45"/>
+  <circle cx="130" cy="139" r="7" fill="#f08a7a" opacity=".45"/>
+  <path d="M97 132 Q100 136 103 132" stroke="#c98d68" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <path class="mond" d="M85 143 Q100 158 115 143 Q100 149 85 143 Z" fill="#9b3b2a" stroke="#9b3b2a" stroke-width="2" stroke-linejoin="round"/>
+</svg></div>
   <p class="who" id="r-who"></p>
   <p class="q" id="r-q"></p>
   <div class="state" id="r-state"><span class="pulse"></span><span id="r-statetxt"></span></div>
@@ -102,7 +148,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   <button class="big" id="b-tik" hidden>Tik om te antwoorden</button>
   <div class="row"><button id="b-klaar">Klaar</button><button id="b-skip">Overslaan</button></div>
   <div class="row"><button id="b-nietgek">Niet gekomen</button><button id="b-stop">Stop rondje</button></div>
-  <p class="mut">Neem rustig de tijd. Zeg <b>"klaar Piet"</b> als je uitgepraat bent, tik op Klaar, of wees 9 seconden stil.</p>
+  <p class="mut">Neem rustig de tijd. Zeg <b>"klaar Piet"</b> als je uitgepraat bent, tik op Klaar, of wees 6 seconden stil.</p>
 </section>
 
 <script>
@@ -320,7 +366,8 @@ async function zeg(t) {
   const src = await Promise.race([haalAudio(t), new Promise(r => setTimeout(() => r(null), 6000))]);
   // Na het luisteren schakelt de (auto-)Bluetooth terug van bellen naar muziek; wacht dat af, anders valt het begin van de vraag weg.
   const wacht = 1300 - (Date.now() - recStop); if (wacht > 0) await slaap(wacht);
-  try { await zegAudio(src, t); } finally { stilteLoop(); }
+  pietPraat(true);
+  try { await zegAudio(src, t); } finally { pietPraat(false); stilteLoop(); }
 }
 async function zegAudio(src, t) {
   if (src && spreker) {
@@ -335,7 +382,9 @@ async function zegAudio(src, t) {
   return zegBrowser(t);
 }
 function voorladen(teksten) { for (const t of teksten) haalAudio(t); }
-function setState(t, on) { $('r-statetxt').textContent = t; $('r-state').classList.toggle('on', !!on); }
+function setState(t, on) { $('r-statetxt').textContent = t; $('r-state').classList.toggle('on', !!on); $('piet-r').classList.toggle('luistert', !!on); }
+function pietPraat(aan) { $('piet-r').classList.toggle('praat', aan); }
+$('piet-h').innerHTML = $('piet-r').innerHTML.replace(/pietclip/g, 'pietclip2');
 
 // ── iPhone: geluid ook bij stille modus + stabielere spraakherkenning ──
 const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -370,7 +419,7 @@ const KORT = IOS || /Android/i.test(navigator.userAgent);
 let seg = '', gotSpeech = false;
 // Doorgaan op spraak: 'klaar Piet', 'ik ben klaar', 'dat was het' of 'volgende vraag'. Of de knop Klaar.
 const STOPWOORD = /(\bklaar,?\s+piet|\bpiet,?\s+klaar|\bik ben klaar|\bdat was het|\bvolgende vraag)\s*[.!]?$/i;
-const stilte = () => (mode === 'janee' || mode === 'bevestig') ? 1800 : mode === 'zoek' ? 3000 : 9000;
+const stilte = () => (mode === 'janee' || mode === 'bevestig') ? 1800 : mode === 'zoek' ? 3000 : 6000;
 function toon() { $('r-final').textContent = finalTxt; $('r-part').textContent = seg; }
 function startRec() {
   const r = new SR(); rec = r; r.lang = 'nl-NL'; r.interimResults = true;
