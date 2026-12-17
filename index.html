@@ -446,7 +446,14 @@ function audioUit() { try { if (spreker) { spreker.loop = false; spreker.pause()
 
 // Op telefoons stopt de herkenning bij een korte pauze: luister in korte stukken en herstart zelf.
 const KORT = IOS || /Android/i.test(navigator.userAgent);
-let seg = '', gotSpeech = false;
+let seg = '', gotSpeech = false, herstarts = 0;
+// Microfoon viel weg: wat al gezegd is blijft staan, één tik en je praat verder.
+function tikVerder(tekst) {
+  clearTimeout(silenceT); silenceT = null; clearTimeout(noSpeechT); noSpeechT = null;
+  if (rec) { rec._done = true; try { rec.abort(); } catch {} } rec = null;
+  $('b-tik').textContent = finalTxt ? 'Tik om verder te praten' : 'Tik om te antwoorden';
+  $('b-tik').hidden = false; setState(tekst || (finalTxt ? 'Microfoon viel even weg. Tik om verder te praten, of op Klaar.' : 'Tik om te antwoorden'), false);
+}
 // Doorgaan op spraak: 'klaar Piet', 'ik ben klaar', 'dat was het' of 'volgende vraag'. Of de knop Klaar.
 const STOPWOORD = /(\bklaar,?\s+piet|\bpiet,?\s+klaar|\bik ben klaar|\bdat was het|\bvolgende vraag)\s*[.!]?$/i;
 const stilte = () => (mode === 'janee' || mode === 'bevestig') ? 1800 : mode === 'zoek' ? 3000 : 6000;
@@ -466,25 +473,37 @@ function startRec() {
       }
       seg = part;
     }
-    gotSpeech = true; clearTimeout(noSpeechT); toon();
+    gotSpeech = true; herstarts = 0; clearTimeout(noSpeechT); toon();
     const alles = (finalTxt + ' ' + seg).trim();
     clearTimeout(silenceT); silenceT = null;
     if (STOPWOORD.test(alles)) return stopLuister();
     silenceT = setTimeout(() => { silenceT = null; stopLuister(); }, stilte());
   };
-  r.onerror = e => { if (rec !== r) return; if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { rec._done = true; setState('Tik om te antwoorden', false); $('b-tik').hidden = false; } };
+  r.onerror = e => {
+    if (rec !== r || r._done) return;
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') { r._done = true; tikVerder(); }
+    // 'no-speech' en 'aborted' handelt onend af
+  };
   r.onend = () => {
     if (!active || rec !== r || r._done) return;
     if (seg) { finalTxt += (finalTxt ? ' ' : '') + seg; seg = ''; toon(); }
     // Herkenning stopte vanzelf, maar de stilte-tijd is nog niet om (of er is nog niets gezegd): gewoon doorluisteren
-    if (silenceT || (!gotSpeech && noSpeechT)) { try { startRec(); } catch { stopLuister(); } return; }
-    if (gotSpeech) verwerk(); else { $('b-tik').hidden = false; setState('Tik om te antwoorden', false); }
+    if (silenceT || (!gotSpeech && noSpeechT)) {
+      // Herstart; lukt dat niet (of te vaak achter elkaar), dan niet opslaan maar laten doorpraten.
+      if (++herstarts > 8) return tikVerder();
+      setTimeout(() => { if (!active || rec !== r) return; try { startRec(); } catch { tikVerder(); } }, IOS ? 250 : 0);
+      return;
+    }
+    if (gotSpeech) verwerk(); else tikVerder();
   };
   r.start();
 }
-function luister() {
+function luister(verder) {
   if (!SR) { setState('Spraak werkt niet in deze browser. Gebruik Chrome of Safari.', false); $('b-tik').hidden = true; return; }
-  finalTxt = ''; seg = ''; gotSpeech = false; toon(); $('b-tik').hidden = true;
+  // iPhone: geluid afspelen tijdens het luisteren kapt de microfoon af, dus de stille lus gaat even uit.
+  if (IOS && spreker) { try { spreker.loop = false; spreker.pause(); } catch {} }
+  if (!verder) { finalTxt = ''; gotSpeech = false; }
+  seg = ''; herstarts = 0; toon(); $('b-tik').hidden = true; $('b-tik').textContent = 'Tik om te antwoorden';
   try { startRec(); setState('Ik luister…', true); } catch { $('b-tik').hidden = false; setState('Tik om te antwoorden', false); }
   clearTimeout(noSpeechT);
   noSpeechT = setTimeout(() => { noSpeechT = null; if (!gotSpeech && active) { if (rec) { rec._done = true; try { rec.stop(); } catch {} } $('b-tik').hidden = false; setState('Niets gehoord. Tik om te antwoorden.', false); } }, 12000);
@@ -623,7 +642,7 @@ async function overzicht() {
 }
 $('b-over').addEventListener('click', overzicht);
 $('b-terug').addEventListener('click', home);
-$('b-tik').addEventListener('click', () => { $('b-tik').hidden = true; audioAan(); luister(); });
+$('b-tik').addEventListener('click', () => { $('b-tik').hidden = true; audioAan(); luister(!!finalTxt); });
 $('b-klaar').addEventListener('click', () => { if (rec) stopLuister(); else verwerk(); });
 $('b-skip').addEventListener('click', () => { killRec(); speechSynthesis.cancel(); if (mode === 'vraag') volgende(); else einde(); });
 $('b-nietgek').addEventListener('click', () => { if (mode !== 'vraag') return; killRec(); speechSynthesis.cancel(); opslaan('Niet gekomen', ''); });
