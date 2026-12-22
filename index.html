@@ -249,22 +249,36 @@ function dagWoord(start) {
   if (d === ymd(nu - 2 * 864e5)) return 'eergisteren';
   return new Date(start).toLocaleDateString('nl-NL', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
 }
+// Hij of zij, op basis van het geslacht bij de afspraak; onbekend = hij.
+const zij = b => /^(v|f|vrouw|female|mevr)/i.test(String(b && b.geslacht || '').trim());
+const hij = b => zij(b) ? 'zij' : 'hij';
+const Hij = b => zij(b) ? 'Zij' : 'Hij';
+const zijn = b => zij(b) ? 'haar' : 'zijn';
 function vraag(b) {
   const dag = ymd(b.start) === ymd(Date.now()) ? '' : ' van ' + dagWoord(b.start);
-  return `Hoe ging de bezichtiging${dag} met ${b.naam} aan de ${straat(b.adres)}? Vonden ze de woning interessant?`;
+  return `Hoe ging de bezichtiging${dag} met ${b.naam} aan de ${straat(b.adres)}? Vond ${hij(b)} de woning interessant?`;
 }
-// Drie vaste vragen per bezichtiging: interesse, plus- en minpunten, zoekprofiel.
-const V_PLUSMIN = 'Wat vonden ze goed, en wat minder?';
-const V_PROFIEL = 'Wat zoeken ze eigenlijk? Denk aan type woning, kamers, budget en wijk. En hebben ze een eigen huis?';
-const vProfielBekend = p => `Vorige keer zochten ze: ${p}. Klopt dat nog? En hebben ze een eigen huis?`;
-// Doorvragen (alleen als het nog niet genoemd is): budget en eigen woning.
-const V_BUDGET = 'Weet je hun budget? Noem een bedrag, of zeg weet ik niet.';
-const V_EIGEN = 'Hebben ze een eigen woning die nog verkocht moet worden? Zeg ja, nee, of weet ik niet.';
+// Drie vragen per bezichtiging: interesse, plus- en minpunten, zoekprofiel (alles in één keer).
+const vPlusMin = b => `Wat vond ${hij(b)} goed, en wat minder?`;
+const vProfiel = b => `Wat zoekt ${hij(b)}? Noem type woning, budget, bouwperiode, en of ${hij(b)} een eigen huis heeft.`;
+const vProfielBekend = (b, p) => `Vorige keer zocht ${hij(b)}: ${p}. Klopt dat nog? Noem ook budget, bouwperiode en eigen huis.`;
 const budgetGenoemd = t => /(budget|\bton\b|duizend|euro|€|\b\d{3}\.?\d{3}\b|\b\d{3}k\b|hypotheek)/i.test(t);
 const eigenGenoemd = t => /(eigen (huis|woning|koopwoning)|koopwoning|huurwoning|\bhuren\b|\bhuur\b|huurhuis|thuiswonend|bij (hun|zijn|haar) ouders|woning (verkopen|verkocht)|huis (verkopen|verkocht))/i.test(t);
-const V_PERIODE = 'Komen ze vooral voor het karakter van dit soort woning, of zouden ze ook naar een jongere of oudere woning kijken?';
-const periodeGenoemd = t => /(jaren ?(\d0|twintig|dertig|veertig|vijftig|zestig|zeventig|tachtig|negentig)|bouwjaar|bouwperiode|nieuwbouw|karakter|karakteristiek|maakt niet uit hoe oud|oudere woning|ouder huis|jongere woning|jonger huis|vooroorlogs|naoorlogs)/i.test(t);
-const LAATSTE = 5; // 0 interesse, 1 plus/min, 2 zoekprofiel, 3 budget, 4 eigen woning, 5 bouwperiode
+const periodeGenoemd = t => /(jaren ?(\d0|twintig|dertig|veertig|vijftig|zestig|zeventig|tachtig|negentig)|bouwjaar|bouwperiode|nieuwbouw|karakter|karakteristiek|maakt niet uit hoe oud|oud(e|er)? (huis|woning)|jong(e|er)? (huis|woning)|vooroorlogs|naoorlogs|maakt niet uit)/i.test(t);
+const typeGenoemd = t => /(appartement|eengezins|tussenwoning|hoekwoning|benedenwoning|bovenwoning|portiek|maisonnette|twee.onder|vrijstaand|huis met|woning met|slaapkamer|kamers)/i.test(t);
+// Wat er na de zoekprofielvraag nog ontbreekt; daar vraagt Piet één keer kort naar.
+function ontbreekt(b) {
+  const al = antwoorden.join(' ') + ' ' + (b.profiel || '');
+  const m = [];
+  if (!typeGenoemd(al)) m.push(`wat voor woning zoekt ${hij(b)}`);
+  if (!budgetGenoemd(al)) m.push(`wat is ${zijn(b)} budget`);
+  if (!periodeGenoemd(antwoorden.join(' '))) m.push(`welke bouwperiode wil ${hij(b)}`);
+  if (!eigenGenoemd(al)) m.push(`heeft ${hij(b)} een eigen huis`);
+  return m;
+}
+const lijst = m => m.length > 1 ? m.slice(0, -1).join(', ') + ' en ' + m[m.length - 1] : m[0];
+const vNog = b => `Nog even: ${lijst(ontbreekt(b))}? Weet je het niet, zeg dan weet ik niet.`;
+const LAATSTE = 3; // 0 interesse, 1 plus/min, 2 zoekprofiel, 3 alleen wat nog ontbreekt
 let deel = 0, antwoorden = [], herhaald = false;
 // Doorvragen bij een heel kort of rommelig antwoord (één keer per vraag).
 const V_HERHAAL = 'Ik verstond je niet goed. Wil je het nog een keer zeggen?';
@@ -277,14 +291,11 @@ function onduidelijk(t, d) {
   return w.split(/\s+/).filter(Boolean).length < 4;
 }
 const profielGenoemd = t => /(slaapkamer|kamers|budget|duizend|\bton\b|euro|zoeken|zoekt|op zoek|appartement|eengezins|tussenwoning|hoekwoning|benedenwoning|bovenwoning)/i.test(t);
-function deelVraag(b, d) { return d === 0 ? vraag(b) : d === 1 ? V_PLUSMIN : d === 2 ? (b.profiel ? vProfielBekend(b.profiel) : V_PROFIEL) : d === 3 ? V_BUDGET : d === 4 ? V_EIGEN : V_PERIODE; }
+function deelVraag(b, d) { return d === 0 ? vraag(b) : d === 1 ? vPlusMin(b) : d === 2 ? (b.profiel ? vProfielBekend(b, b.profiel) : vProfiel(b)) : vNog(b); }
 // Sla vragen over die al beantwoord zijn (in eerdere antwoorden of het bekende zoekprofiel).
 function volgendeDeel(b, d) {
-  const al = antwoorden.join(' ') + ' ' + (b.profiel || '');
-  if (d === 2 && !b.profiel && profielGenoemd(antwoorden.join(' '))) d++; // zoekprofiel al genoemd
-  if (d === 3 && budgetGenoemd(al)) d++;
-  if (d === 4 && eigenGenoemd(al)) d++;
-  if (d === 5 && periodeGenoemd(antwoorden.join(' '))) d++;
+  if (d === 2 && !b.profiel && !ontbreekt(b).length) d = 4; // alles al verteld
+  if (d === 3 && !ontbreekt(b).length) d++;
   return d;
 }
 function samenvoegen(b) {
@@ -293,9 +304,7 @@ function samenvoegen(b) {
   if (antwoorden[1]) r.push('Plus- en minpunten: ' + antwoorden[1]);
   if (antwoorden[2]) r.push(b.profiel && /^(ja|jawel|klopt|ja klopt|ja hoor|precies|dat klopt)\b/i.test(antwoorden[2])
     ? `Zoekprofiel: zelfde als eerder (${b.profiel}). ${antwoorden[2]}` : 'Zoekprofiel: ' + antwoorden[2]);
-  if (antwoorden[3]) r.push('Budget: ' + antwoorden[3]);
-  if (antwoorden[4]) r.push('Eigen woning te verkopen: ' + antwoorden[4]);
-  if (antwoorden[5]) r.push('Bouwperiode: ' + antwoorden[5]);
+  if (antwoorden[3]) r.push('Aanvulling zoekprofiel: ' + antwoorden[3]);
   return r.join('\n');
 }
 
@@ -529,7 +538,7 @@ async function verwerk() {
   if (mode === 'bevestig') {
     if (/^(ja|jawel|ja hoor|klopt|yes|precies)/i.test(t)) {
       const it = kandidaten[kIdx];
-      todo = [{ id: it.id, start: it.start, adres: it.adres, naam: it.naam, tijd: hhmm(it.start), profiel: it.profiel || '', aanvulling: it.status === 'Besproken' }]; idx = 0; mode = 'vraag'; deel = 0; antwoorden = [];
+      todo = [{ id: it.id, start: it.start, adres: it.adres, naam: it.naam, tijd: hhmm(it.start), profiel: it.profiel || '', geslacht: it.geslacht || it.Geslacht || '', aanvulling: it.status === 'Besproken' }]; idx = 0; mode = 'vraag'; deel = 0; antwoorden = [];
       return vraagStellen(todo[0], it.status === 'Besproken' ? `Wat wil je aanvullen over ${it.naam}?` : vraag(todo[0]));
     }
     if (++kIdx < Math.min(kandidaten.length, 3)) return vraagStellen({ naam: '' }, bevestigVraag(kandidaten[kIdx]));
@@ -537,7 +546,7 @@ async function verwerk() {
     return vraagStellen({ naam: '' }, 'Welke bezichtiging dan? Noem de dag, de tijd, het adres of de naam.');
   }
   if (mode === 'janee') {
-    if (/^(ja|jawel|ja hoor|yes)/i.test(t)) { mode = 'extra'; deel = 0; antwoorden = []; return vraagStellen({ naam: 'een extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en vonden ze de woning interessant?'); }
+    if (/^(ja|jawel|ja hoor|yes)/i.test(t)) { mode = 'extra'; deel = 0; antwoorden = []; return vraagStellen({ naam: 'een extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en vond hij de woning interessant?'); }
     return einde();
   }
   if (!t) { $('b-tik').hidden = false; setState('Tik om te antwoorden', false); return; }
@@ -592,9 +601,9 @@ async function startRonde(extraDirect) {
   audioAan();
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
   active = true; idx = 0; show('s-ronde');
-  voorladen([...todo.map(vraag), V_PLUSMIN, V_PROFIEL, V_BUDGET, V_EIGEN, V_PERIODE, V_HERHAAL, ...todo.filter(b => b.profiel).map(b => vProfielBekend(b.profiel)), 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Dankjewel, alles staat erin. Goede rit!', welkom(), 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en vonden ze de woning interessant?']);
+  voorladen([...todo.map(vraag), ...todo.map(vPlusMin), ...todo.map(b => b.profiel ? vProfielBekend(b, b.profiel) : vProfiel(b)), V_HERHAAL, 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Dankjewel, alles staat erin. Goede rit!', welkom(), 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en vond hij de woning interessant?']);
   try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
-  if (extraDirect) { mode = 'extra'; deel = 0; antwoorden = []; return vraagStellen({ naam: 'Extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en vonden ze de woning interessant?'); }
+  if (extraDirect) { mode = 'extra'; deel = 0; antwoorden = []; return vraagStellen({ naam: 'Extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en vond hij de woning interessant?'); }
   if (!single && todo.length) { $('r-q').textContent = welkom(); $('r-who').textContent = ''; await zeg(welkom()); if (!active) return; }
   stap();
 }
@@ -626,7 +635,7 @@ async function overzicht() {
       const det = el('div', 'od'); det.hidden = true;
       if (status === 'open') {
         const b = el('button', 'big', 'Nu inspreken'); b.style.minHeight = '64px'; b.style.fontSize = '19px';
-        b.addEventListener('click', () => { single = true; todo = [{ id: it.id, start: it.start, adres: it.adres, naam: it.naam, tijd: hhmm(it.start), profiel: it.profiel || '' }]; startRonde(false); });
+        b.addEventListener('click', () => { single = true; todo = [{ id: it.id, start: it.start, adres: it.adres, naam: it.naam, tijd: hhmm(it.start), profiel: it.profiel || '', geslacht: it.geslacht || it.Geslacht || '' }]; startRonde(false); });
         det.append(b);
       } else if (status === 'ns') det.append(el('div', 'mut', 'Gemarkeerd als niet gekomen.'));
       else {
