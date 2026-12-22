@@ -282,7 +282,7 @@ const LAATSTE = 3; // 0 interesse, 1 plus/min, 2 zoekprofiel, 3 alleen wat nog o
 let deel = 0, antwoorden = [], herhaald = false;
 // Doorvragen bij een heel kort of rommelig antwoord (één keer per vraag).
 const V_HERHAAL = 'Ik verstond je niet goed. Wil je het nog een keer zeggen?';
-const KORT_OK = /^(ja|nee|nope|goed|prima|top|slecht|klopt|ja klopt|dat klopt|geen idee|weet ik niet|ik weet het niet|niks|niets|overslaan|niet gekomen|niet geweest)\b/i;
+const KORT_OK = /^(ja|nee|nope|goed|prima|top|slecht|klopt|ja klopt|dat klopt|geen idee|geen flauw idee|weet ik niet|weet niet|ik weet het niet|onbekend|niks|niets|overslaan|niet gekomen|niet geweest)\b/i;
 function onduidelijk(t, d) {
   const w = t.trim().toLowerCase();
   if (d >= 3) return !w; // budget en eigen woning: korte antwoorden zijn prima
@@ -293,7 +293,11 @@ function onduidelijk(t, d) {
 const profielGenoemd = t => /(slaapkamer|kamers|budget|duizend|\bton\b|euro|zoeken|zoekt|op zoek|appartement|eengezins|tussenwoning|hoekwoning|benedenwoning|bovenwoning)/i.test(t);
 function deelVraag(b, d) { return d === 0 ? vraag(b) : d === 1 ? vPlusMin(b) : d === 2 ? (b.profiel ? vProfielBekend(b, b.profiel) : vProfiel(b)) : vNog(b); }
 // Sla vragen over die al beantwoord zijn (in eerdere antwoorden of het bekende zoekprofiel).
+// "Weet ik niet" op de zoekprofielvraag: niet doorvragen; de verwerking houdt dan de kenmerken van de bezichtigde woning aan.
+const WEET_NIET = /^(nee,? )?(dat )?(ik )?(weet (ik )?(het )?(eigenlijk )?(niet|niks)|geen (flauw )?idee|onbekend|(heb ik )?niet gevraagd|niks over gezegd|niet bekend)/i;
+const weetNiet = t => WEET_NIET.test(String(t || '').trim());
 function volgendeDeel(b, d) {
+  if (d === 3 && weetNiet(antwoorden[2])) d = 4; // geen vervolgvraag
   if (d === 2 && !b.profiel && !ontbreekt(b).length) d = 4; // alles al verteld
   if (d === 3 && !ontbreekt(b).length) d++;
   return d;
@@ -303,7 +307,8 @@ function samenvoegen(b) {
   if (antwoorden[0]) r.push((mode === 'extra' ? 'Bezichtiging (niet in agenda) en interesse: ' : 'Interesse: ') + antwoorden[0]);
   if (antwoorden[1]) r.push('Plus- en minpunten: ' + antwoorden[1]);
   if (antwoorden[2]) r.push(b.profiel && /^(ja|jawel|klopt|ja klopt|ja hoor|precies|dat klopt)\b/i.test(antwoorden[2])
-    ? `Zoekprofiel: zelfde als eerder (${b.profiel}). ${antwoorden[2]}` : 'Zoekprofiel: ' + antwoorden[2]);
+    ? `Zoekprofiel: zelfde als eerder (${b.profiel}). ${antwoorden[2]}`
+    : weetNiet(antwoorden[2]) ? `Zoekprofiel: onbekend ("${antwoorden[2]}"). Aanhouden: kenmerken van de bezichtigde woning.` : 'Zoekprofiel: ' + antwoorden[2]);
   if (antwoorden[3]) r.push('Aanvulling zoekprofiel: ' + antwoorden[3]);
   return r.join('\n');
 }
