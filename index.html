@@ -662,6 +662,27 @@ $('b-skip').addEventListener('click', () => { killRec(); speechSynthesis.cancel(
 $('b-nietgek').addEventListener('click', () => { if (mode !== 'vraag') return; killRec(); speechSynthesis.cancel(); opslaan('Niet gekomen', ''); });
 $('b-stop').addEventListener('click', () => { active = false; killRec(); speechSynthesis.cancel(); try { wake && wake.release(); } catch {} audioUit(); home(); });
 
+// ── Automatisch bijwerken ──
+// Telefoons houden een geopende app in het geheugen. Bij openen of terugkomen kijkt Piet of er een nieuwere versie online staat,
+// en herlaadt dan vanzelf (nooit midden in een rondje). Bij elke aanpassing VERSIE ophogen.
+const VERSIE = '2026-12-23a';
+async function checkVersie() {
+  if (active) return;
+  try {
+    const t = await (await fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' })).text();
+    const m = t.match(/const VERSIE = '([^']+)'/);
+    if (m && m[1] !== VERSIE && !active) {
+      let al = ''; try { al = sessionStorage.getItem('piet-update') || ''; } catch {}
+      if (al === m[1]) return; // al één keer geprobeerd, geen herlaad-lus
+      try { sessionStorage.setItem('piet-update', m[1]); } catch {}
+      location.replace(location.pathname + '?v=' + encodeURIComponent(m[1])); // nieuwe URL, dus geen oude kopie uit de cache
+    }
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersie(); });
+window.addEventListener('pageshow', checkVersie);
+checkVersie();
+
 // ── Opstarten ──
 if (API.startsWith('PLAK')) { show('s-setup'); msg($('setup-msg'), 'De app is nog niet gekoppeld aan de Sheet (API-link ontbreekt).'); }
 else if (!cfg.code || !cfg.emp) show('s-setup');
