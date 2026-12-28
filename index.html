@@ -364,9 +364,10 @@ function bevestigVraag(it) {
 }
 
 async function startZoek() {
-  audioAan();
+  audioAan(); const micKlaar = micAan();
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
   single = true; todo = []; active = true; idx = 0; zoekPogingen = 0; show('s-ronde');
+  await micKlaar;
   $('r-prog').style.width = '0%';
   voorladen(['Piet hier. Welke bezichtiging wil je inspreken? Noem de dag, de tijd, het adres of de naam.', 'Opgeslagen.']);
   try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
@@ -512,7 +513,93 @@ function startRec() {
   };
   r.start();
 }
+
+// ── iPhone: zelf opnemen + Google spraak-naar-tekst (via het Apps Script) ──
+// Apple's spraakherkenning stopt bij elke pauze en vraagt steeds om toestemming. Op de iPhone houdt Piet daarom
+// tijdens het rondje één microfoon open, neemt elk antwoord zelf op (16 kHz) en laat Google het uitschrijven.
+// Lukt dat niet (bijv. dienst uit), dan valt hij terug op de oude manier.
+let STT_OPNAME = IOS, sttWerkt = null, micStream = null, micCtx = null, micNode = null, micSrc = null;
+const opn = { rec: false, buf: [], len: 0, start: 0, spraak: false, laatst: 0, vloer: 0.01, verder: false, tick: null };
+async function micAan() {
+  if (!STT_OPNAME) return false;
+  if (micStream && micStream.getAudioTracks().some(t => t.readyState === 'live')) { try { await micCtx.resume(); } catch {} return true; }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    micCtx = micCtx || new (window.AudioContext || window.webkitAudioContext)();
+    try { await micCtx.resume(); } catch {}
+    micSrc = micCtx.createMediaStreamSource(micStream);
+    micNode = micCtx.createScriptProcessor(4096, 1, 1);
+    micNode.onaudioprocess = e => opnameData(e.inputBuffer.getChannelData(0), micCtx.sampleRate);
+    micSrc.connect(micNode); micNode.connect(micCtx.destination);
+  } catch { STT_OPNAME = false; return false; }
+  // Eén keer per sessie testen of Google uitschrijft; zo niet, meteen de oude manier gebruiken (geen antwoord kwijt).
+  if (sttWerkt === null) {
+    let r = null; try { r = await post({ a: 'stt', audio: btoa('\0'.repeat(3200)), rate: 16000 }); } catch {}
+    sttWerkt = !!(r && r.ok);
+  }
+  if (!sttWerkt) { STT_OPNAME = false; micUit(); return false; }
+  return true;
+}
+function micUit() {
+  opn.rec = false; clearInterval(opn.tick);
+  try { micStream && micStream.getTracks().forEach(t => t.stop()); } catch {}
+  try { micNode && micNode.disconnect(); micSrc && micSrc.disconnect(); } catch {}
+  micStream = null; micNode = null; micSrc = null;
+}
+function opnameData(f, rate) {
+  if (!opn.rec) return;
+  // naar 16 kHz
+  const ratio = rate / 16000, n = Math.floor(f.length / ratio), out = new Int16Array(n);
+  let som = 0;
+  for (let i = 0; i < n; i++) { const v = f[Math.floor(i * ratio)]; out[i] = Math.max(-1, Math.min(1, v)) * 32767; }
+  for (let i = 0; i < f.length; i++) som += f[i] * f[i];
+  opn.buf.push(out); opn.len += n;
+  // eenvoudige spraakdetectie: luider dan het achtergrondgeluid
+  const rms = Math.sqrt(som / f.length), nu = Date.now();
+  if (!opn.spraak) opn.vloer = opn.vloer * 0.9 + Math.min(rms, 0.05) * 0.1;
+  if (rms > Math.max(0.015, opn.vloer * 3)) { if (!opn.spraak) { opn.spraak = true; gotSpeech = true; clearTimeout(noSpeechT); } opn.laatst = nu; }
+}
+function luisterOpname(verder) {
+  if (IOS && spreker) { try { spreker.loop = false; spreker.pause(); } catch {} }
+  if (!verder) { finalTxt = ''; gotSpeech = false; }
+  seg = ''; toon(); $('b-tik').hidden = true; $('b-tik').textContent = 'Tik om te antwoorden';
+  Object.assign(opn, { rec: true, buf: [], len: 0, start: Date.now(), spraak: false, laatst: 0 });
+  setState('Ik luister…', true);
+  clearInterval(opn.tick);
+  opn.tick = setInterval(() => {
+    if (!opn.rec) return clearInterval(opn.tick);
+    const nu = Date.now(), sec = Math.round(opn.len / 16000);
+    $('r-part').textContent = opn.spraak ? `opname ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : '';
+    if (opn.spraak && nu - opn.laatst > stilte()) return stopOpname(false);      // klaar met praten
+    if (opn.len > 16000 * 55) return stopOpname(true);                            // lang antwoord: tussendoor uitschrijven
+    if (!opn.spraak && nu - opn.start > 12000) { opn.rec = false; clearInterval(opn.tick); $('b-tik').hidden = false; setState('Niets gehoord. Tik om te antwoorden.', false); }
+  }, 250);
+}
+function b64(int16s, len) {
+  const all = new Int16Array(len); let o = 0; for (const c of int16s) { all.set(c, o); o += c.length; }
+  const b = new Uint8Array(all.buffer); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+  return btoa(s);
+}
+async function stopOpname(doorgaan) {
+  if (!opn.rec) return;
+  opn.rec = false; clearInterval(opn.tick); $('r-part').textContent = '';
+  const audio = b64(opn.buf, opn.len); opn.buf = []; opn.len = 0;
+  setState('Even uitschrijven…', false);
+  let r = null;
+  for (let poging = 0; poging < 2 && !(r && r.ok); poging++) { try { r = await post({ a: 'stt', audio, rate: 16000 }); } catch { r = null; } }
+  if (!active) return;
+  if (!r || !r.ok) {
+    if (r && r.fout && /stt_40[13]|geen_stt/.test(r.fout)) { STT_OPNAME = false; micUit(); setState('Uitschrijven via Google lukt niet; ik gebruik de iPhone-spraak.', false); return luister(!!finalTxt); }
+    return tikVerder('Uitschrijven mislukt (geen verbinding?). Tik om het nog eens te zeggen.');
+  }
+  if (r.tekst) finalTxt += (finalTxt ? ' ' : '') + r.tekst;
+  const stop = STOPWOORD.test(finalTxt);
+  finalTxt = finalTxt.replace(STOPWOORD, '').trim(); toon();
+  if (doorgaan && !stop) return luisterOpname(true);
+  verwerk();
+}
 function luister(verder) {
+  if (STT_OPNAME && micStream) return luisterOpname(verder);
   if (!SR) { setState('Spraak werkt niet in deze browser. Gebruik Chrome of Safari.', false); $('b-tik').hidden = true; return; }
   // iPhone: geluid afspelen tijdens het luisteren kapt de microfoon af, dus de stille lus gaat even uit.
   if (IOS && spreker) { try { spreker.loop = false; spreker.pause(); } catch {} }
@@ -529,7 +616,7 @@ function stopLuister() {
   if (rec) { rec._done = true; try { rec.stop(); } catch {} }
   verwerk();
 }
-function killRec() { if (rec) recStop = Date.now(); clearTimeout(silenceT); silenceT = null; clearTimeout(noSpeechT); noSpeechT = null; if (rec) { rec._done = true; try { rec.abort(); } catch {} } rec = null; }
+function killRec() { if (opn.rec) { opn.rec = false; clearInterval(opn.tick); opn.buf = []; opn.len = 0; } if (rec) recStop = Date.now(); clearTimeout(silenceT); silenceT = null; clearTimeout(noSpeechT); noSpeechT = null; if (rec) { rec._done = true; try { rec.abort(); } catch {} } rec = null; }
 
 async function verwerk() {
   if (!active) return;
@@ -597,15 +684,16 @@ async function einde() {
   active = false; killRec(); $('r-prog').style.width = '100%';
   $('r-q').textContent = 'Dankjewel, alles staat erin. Goede rit!'; $('r-who').textContent = ''; setState('', false);
   await zeg('Dankjewel, alles staat erin. Goede rit!');
-  try { if (wake) await wake.release(); } catch {} wake = null; audioUit();
+  try { if (wake) await wake.release(); } catch {} wake = null; audioUit(); micUit();
   setTimeout(home, 1200);
 }
 
 async function startRonde(extraDirect) {
   // iOS: geluid moet direct vanuit de tik worden aangezet, vóór elke 'await'
-  audioAan();
+  audioAan(); const micKlaar = micAan();
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
   active = true; idx = 0; show('s-ronde');
+  await micKlaar;
   voorladen([...todo.map(vraag), ...todo.map(vPlusMin), ...todo.map(b => b.profiel ? vProfielBekend(b, b.profiel) : vProfiel(b)), V_HERHAAL, 'Opgeslagen.', 'Genoteerd: niet gekomen.', 'Dankjewel, alles staat erin. Goede rit!', welkom(), 'Was er nog een bezichtiging die niet in de lijst stond?', 'Vertel: wie was het, welk adres, en vond hij de woning interessant? En hoe serieus is hij aan het zoeken?']);
   try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
   if (extraDirect) { mode = 'extra'; deel = 0; antwoorden = []; return vraagStellen({ naam: 'Extra bezichtiging', adres: '' }, 'Vertel: wie was het, welk adres, en vond hij de woning interessant? En hoe serieus is hij aan het zoeken?'); }
@@ -656,16 +744,16 @@ async function overzicht() {
 }
 $('b-over').addEventListener('click', overzicht);
 $('b-terug').addEventListener('click', home);
-$('b-tik').addEventListener('click', () => { $('b-tik').hidden = true; audioAan(); luister(!!finalTxt); });
-$('b-klaar').addEventListener('click', () => { if (rec) stopLuister(); else verwerk(); });
+$('b-tik').addEventListener('click', async () => { $('b-tik').hidden = true; audioAan(); await micAan(); luister(!!finalTxt); });
+$('b-klaar').addEventListener('click', () => { if (opn.rec) stopOpname(false); else if (rec) stopLuister(); else verwerk(); });
 $('b-skip').addEventListener('click', () => { killRec(); speechSynthesis.cancel(); if (mode === 'vraag') volgende(); else einde(); });
 $('b-nietgek').addEventListener('click', () => { if (mode !== 'vraag') return; killRec(); speechSynthesis.cancel(); opslaan('Niet gekomen', ''); });
-$('b-stop').addEventListener('click', () => { active = false; killRec(); speechSynthesis.cancel(); try { wake && wake.release(); } catch {} audioUit(); home(); });
+$('b-stop').addEventListener('click', () => { active = false; killRec(); speechSynthesis.cancel(); try { wake && wake.release(); } catch {} audioUit(); micUit(); home(); });
 
 // ── Automatisch bijwerken ──
 // Telefoons houden een geopende app in het geheugen. Bij openen of terugkomen kijkt Piet of er een nieuwere versie online staat,
 // en herlaadt dan vanzelf (nooit midden in een rondje). Bij elke aanpassing VERSIE ophogen.
-const VERSIE = '2026-12-23a';
+const VERSIE = '2026-12-28a';
 async function checkVersie() {
   if (active) return;
   try {
